@@ -1,7 +1,7 @@
 from ..ledger import fields, key
 from ..runs.api import docket
 from ..runs.api import target
-from .api import clearance, clearance_sheet, compare_clearances, sign, summary, table
+from .api import clearance, clearance_sheet, compare_clearances, evidence_test, sign, summary, table
 from .contracts import Columns, Signoff
 
 
@@ -17,7 +17,7 @@ def assess(db, body):
         signal = 'control-higher'
     else:
         signal = 'level'
-    view.update(signal=signal, clearance=clearance(db, name))
+    view.update(signal=signal, clearance=clearance(db, name), evidence_test=evidence_test(db, name))
     return view
 
 

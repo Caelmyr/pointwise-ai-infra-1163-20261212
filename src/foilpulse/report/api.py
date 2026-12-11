@@ -1,4 +1,7 @@
+from fractions import Fraction
+
 from ..errors import Refusal
+from ..probability import tail_probability
 from ..rounds.api import records
 from ..runs.api import as_view, docket, post
 from .contracts import Totals
@@ -10,6 +13,39 @@ CREATE TABLE IF NOT EXISTS releases (
     reviewer TEXT NOT NULL, note TEXT NOT NULL, seq INTEGER NOT NULL REFERENCES journal(seq)
 );
 '''
+
+
+def fraction_pair(value):
+    return [value.numerator, value.denominator]
+
+
+def evidence_test(db, name):
+    """Exact witness-bias test over the registered exposure rounds.
+
+    The tail is the precise probability that witness marks pooled across the
+    independent rounds reach or exceed the observed count. Auto-release needs
+    a sealed docket and a tail no greater than the registered alpha.
+    """
+    run = docket(db, name)
+    alpha = Fraction(run['alpha_n'], run['alpha_d'])
+    probability, observed, per_round = tail_probability(records(db, name))
+    sealed = run['closed_digest'] is not None
+    if not sealed:
+        decision = 'denied'
+        reason = 'unsealed'
+    elif probability <= alpha:
+        decision = 'allowed'
+        reason = 'tail-within-alpha'
+    else:
+        decision = 'denied'
+        reason = 'tail-above-alpha'
+    return {'sealed': sealed, 'digest': run['closed_digest'],
+            'alpha': [alpha.numerator, alpha.denominator],
+            'observed_witness_marks': observed,
+            'tail_probability': fraction_pair(probability),
+            'tail_fraction': f'{probability.numerator}/{probability.denominator}',
+            'rounds': per_round,
+            'auto_release': decision, 'reason': reason}
 
 
 def summary(db, name):

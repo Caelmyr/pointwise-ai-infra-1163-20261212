@@ -28,9 +28,13 @@ def receipt_page(db, name, after, limit):
     return [json.loads(row['payload']) for row in rows]
 
 
-def before_shipping(db, name, package, showing):
+def before_shipping(db, name, package):
+    # A hold follows the backing identity across every face of the package.
+    # The recipient's requested view can differ from the full footprint, so
+    # every panel carried out of the desk must be checked, not only the face
+    # shown at the reader.
     for panel in package.faces:
-        if panel.name in showing and hold_record(db, name, panel.backing):
+        if hold_record(db, name, panel.backing):
             raise Refusal('backing-held', f'backing {panel.backing} is in quarantine')
 
 
@@ -48,7 +52,7 @@ def deliver(db, order):
         raise Refusal('already-issued', 'physical package has already been issued')
     station = at_station(db, name, order.reader)
     showing = station.inspect(package, order.face)
-    before_shipping(db, name, package, showing)
+    before_shipping(db, name, package)
     delivery = Delivery(order, station, package, showing)
     seq = post(db, name, 'claim', {'request': order.request, 'specimen': order.specimen, 'part': package.part})
     payload = delivery.view(seq)

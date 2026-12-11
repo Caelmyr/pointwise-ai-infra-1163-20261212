@@ -28,8 +28,14 @@ def check_deliveries(frame):
     issues = []
     stage = frame['stage']
     proof = frame['clearance']
-    if stage and (not proof or stage['digest'] != proof['digest'] or proof['digest'] != frame['run']['closed_digest']):
-        issues.append(Issue('', 'provenance', 'staging is detached from the original clearance'))
+    if stage:
+        if stage.get('basis') == 'auto':
+            # Automatic preparation is anchored to the sealed digest and the
+            # recorded statistical tail; no reviewer signature is required.
+            if stage['digest'] != frame['run']['closed_digest']:
+                issues.append(Issue('', 'provenance', 'automatic staging is detached from the sealed evidence'))
+        elif not proof or stage['digest'] != proof['digest'] or proof['digest'] != frame['run']['closed_digest']:
+            issues.append(Issue('', 'provenance', 'staging is detached from the original clearance'))
     by_key = {(item.specimen, item.part): item for item in frame['packages']}
     used = Counter()
     for row in frame['receipts']:
@@ -79,7 +85,12 @@ def check_checkpoints(frame, journal):
     issues = []
     stage = frame['stage']
     if stage is not None:
-        expected = ('stage', {'policy': stage['policy'], 'digest': stage['digest']})
+        if stage.get('basis') == 'auto':
+            expected = ('auto-stage', {'policy': stage['policy'], 'digest': stage['digest'],
+                                       'basis': 'auto', 'tail_probability': stage['tail_probability'],
+                                       'alpha': [frame['run']['alpha_n'], frame['run']['alpha_d']]})
+        else:
+            expected = ('stage', {'policy': stage['policy'], 'digest': stage['digest']})
         if journal.get(stage['seq']) != expected:
             issues.append(Issue('', 'stage-journal', 'the staging entry is missing or different'))
     mark = frame['clearance']

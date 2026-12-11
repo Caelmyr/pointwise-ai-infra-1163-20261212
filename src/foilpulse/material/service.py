@@ -1,6 +1,7 @@
+from ..report.api import evidence_test
 from ..runs.api import docket
 from ..runs.api import target
-from .api import load_stock, originals, split_stock, stage_info, stage_stock
+from .api import auto_stage_stock, load_stock, originals, split_stock, stage_info, stage_stock
 from .contracts import dressing, loading
 
 
@@ -13,6 +14,12 @@ def load(db, body):
 def stage(db, body):
     name, policy = dressing(body)
     return {'run': name, 'stage': stage_stock(db, name, policy)}
+
+
+def auto_stage(db, body):
+    name = target(body)
+    record = auto_stage_stock(db, name)
+    return {'run': name, 'stage': record, 'evidence': evidence_test(db, name)}
 
 
 def pieces(db, body):

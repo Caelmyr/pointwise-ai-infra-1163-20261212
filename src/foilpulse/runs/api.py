@@ -32,7 +32,8 @@ def target(body):
     return key(body['run'], 'run')
 
 
-JOURNAL_OPERATIONS = frozenset({'register', 'observe', 'seal', 'approve', 'load', 'stage', 'mount', 'hold', 'claim'})
+JOURNAL_OPERATIONS = frozenset({'register', 'observe', 'seal', 'approve', 'load', 'stage', 'auto-stage',
+                                'mount', 'hold', 'claim'})
 
 
 @dataclass(frozen=True)

@@ -30,6 +30,7 @@ ROUTES = {
     'release': Route(report.release, 'read the docket clearance'),
     'load': Route(material.load, 'put original specimens into the docket'),
     'stage': Route(material.stage, 'physically prepare the originals'),
+    'auto-stage': Route(material.auto_stage, 'prepare originals automatically from the sealed evidence'),
     'pieces': Route(material.pieces, 'list original and staged packages'),
     'mount': Route(reader.mount, 'install an inspection reader'),
     'hold': Route(reader.hold, 'quarantine a backing serial'),
@@ -66,6 +67,7 @@ class Lab:
         self.db = connect(path)
         for module in (runs_db, rounds_db, report_db, material_db, reader_db, dispatch_db):
             self.db.executescript(module.SCHEMA)
+        material_db.migrate(self.db)
 
     def run(self, command, data):
         route = ROUTES.get(command)

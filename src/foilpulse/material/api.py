@@ -1,5 +1,5 @@
 from ..errors import Refusal, missing
-from ..report.api import clearance
+from ..report.api import clearance, evidence_test
 from ..runs.api import docket, post
 from .contracts import Face, Package, Specimen
 
@@ -12,14 +12,34 @@ CREATE TABLE IF NOT EXISTS faces (
 CREATE INDEX IF NOT EXISTS backing_index ON faces(docket, backing);
 CREATE TABLE IF NOT EXISTS staging (
     docket TEXT PRIMARY KEY REFERENCES dockets(name), policy TEXT NOT NULL,
-    digest TEXT NOT NULL, seq INTEGER NOT NULL REFERENCES journal(seq)
+    digest TEXT NOT NULL, seq INTEGER NOT NULL REFERENCES journal(seq),
+    basis TEXT NOT NULL DEFAULT 'manual', p_n INTEGER, p_d INTEGER
 );
 '''
 
 
+def migrate(db):
+    """Add automatic-preparation columns to dockets created by older builds.
+
+    Fresh databases create the full table from SCHEMA, so the additive ALTERs
+    are no-ops there; older files pick the columns up in place.
+    """
+    columns = {row['name'] for row in db.execute('PRAGMA table_info(staging)')}
+    if 'basis' not in columns:
+        db.execute("ALTER TABLE staging ADD COLUMN basis TEXT NOT NULL DEFAULT 'manual'")
+    if 'p_n' not in columns:
+        db.execute('ALTER TABLE staging ADD COLUMN p_n INTEGER')
+    if 'p_d' not in columns:
+        db.execute('ALTER TABLE staging ADD COLUMN p_d INTEGER')
+
+
 def stage_info(db, name):
-    row = db.execute('SELECT policy, digest, seq FROM staging WHERE docket=?', (name,)).fetchone()
-    return dict(row) if row is not None else None
+    row = db.execute('SELECT policy, digest, seq, basis, p_n, p_d FROM staging WHERE docket=?', (name,)).fetchone()
+    if row is None:
+        return None
+    result = dict(row)
+    result['tail_probability'] = [result.pop('p_n'), result.pop('p_d')] if result['p_n'] is not None else None
+    return result
 
 
 def originals(db, name):
@@ -68,7 +88,46 @@ def stage_stock(db, name, policy):
     if not originals(db, name):
         raise Refusal('no-stock', 'there are no originals on this docket')
     seq = post(db, name, 'stage', {'policy': policy, 'digest': proof['digest']})
-    db.execute('INSERT INTO staging VALUES (?,?,?,?)', (name, policy, proof['digest'], seq))
+    db.execute('INSERT INTO staging(docket, policy, digest, seq, basis) VALUES (?,?,?,?,?)',
+               (name, policy, proof['digest'], seq, 'manual'))
+    return stage_info(db, name)
+
+
+# Automatic preparation is fixed: every original is split into two
+# independently deliverable single-face packages. Keeping the whole film is the
+# option left to manual staging; splitting lets narrow tip readers take a face
+# while the cost is that no continuous-seam (seam reader) article survives.
+AUTO_POLICY = 'split'
+
+
+def auto_stage_stock(db, name):
+    """Prepare stock solely from the sealed statistical evidence.
+
+    No reviewer signature is consulted. The docket must be sealed, its exact
+    witness tail must be within the registered alpha, and originals must be on
+    hand. The irreversible preparation and its statistical basis are recorded
+    in the staging ledger and the custody journal.
+    """
+    run = docket(db, name)
+    existing = stage_info(db, name)
+    if existing is not None:
+        if existing['basis'] != 'auto':
+            raise Refusal('prepared', 'manual physical preparation has already started')
+        return existing
+    evidence = evidence_test(db, name)
+    if not evidence['sealed']:
+        raise Refusal('unsealed', 'the docket has no sealed measurements')
+    if evidence['auto_release'] != 'allowed':
+        raise Refusal('auto-release-denied',
+                      f"witness tail {evidence['tail_fraction']} fails alpha {evidence['alpha'][0]}/{evidence['alpha'][1]}")
+    if not originals(db, name):
+        raise Refusal('no-stock', 'there are no originals on this docket')
+    tail = evidence['tail_probability']
+    details = {'policy': AUTO_POLICY, 'digest': evidence['digest'], 'basis': 'auto',
+               'tail_probability': tail, 'alpha': evidence['alpha']}
+    seq = post(db, name, 'auto-stage', details)
+    db.execute('INSERT INTO staging(docket, policy, digest, seq, basis, p_n, p_d) VALUES (?,?,?,?,?,?,?)',
+               (name, AUTO_POLICY, evidence['digest'], seq, 'auto', tail[0], tail[1]))
     return stage_info(db, name)
 
 
