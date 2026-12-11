@@ -1,0 +1,1 @@
+{"run":"samples","rounds":[{"round":"rack-1","fixture":"lightbox","witness_slots":12,"control_slots":11,"witness_marks":3,"control_marks":2},{"round":"rack-2","fixture":"lightbox","witness_slots":10,"control_slots":10,"witness_marks":5,"control_marks":3}]}
